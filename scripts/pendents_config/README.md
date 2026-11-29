@@ -35,7 +35,12 @@ The Alumnes tab reads `Grades` -> `pendents_students_cache`, creating it with th
 seven documented headers if absent. The table hides the cache row ID and subject ID and shows
 `Curs` immediately after `Assignatura`, using the subject’s configured level.
 Name, group, and subject filters combine.
-The `Importar XLSX` button is enabled for all school-domain users and opens
+The `Actualitzar` and `Importar XLSX` buttons are hidden unless the signed-in
+school account appears in the comma-separated `admin_privileges` Script Property.
+Email matching ignores case and surrounding whitespace. An empty or missing
+property grants no administrator access. Manual refresh and import endpoints
+enforce the same permission; initial table viewing and filters remain available
+to school accounts. `Importar XLSX` opens
 the computer’s file selector. Users can select an Esfer@ XLSX with student name, class group,
 and pending-subject columns. The app reads only the four identity columns of
 `Dinantia` -> `students_cache` and joins subjects by `pendents_config.id`.
@@ -73,11 +78,14 @@ project, deployment, and spreadsheet identifiers out of Git.
    and read access to `Dinantia` -> `students_cache`.
 3. Push source and run `grantPermissionsManually` as the deployment owner.
 4. Deploy with owner execution and domain-restricted access. All users in
-   `iernestlluch.cat` can read and edit this configuration and import student XLSX files. Schedule-subject import in
+   `iernestlluch.cat` can read and edit this configuration. List administrators’
+   emails in the project-local `admin_privileges` Script Property to allow student
+   refresh and XLSX import. Schedule-subject import in
    Assignatures remains restricted to `admindomini`, checked on the server.
 
 The manifest uses V8, Europe/Madrid, spreadsheet read/write, and user email.
-`admin_privileges` is not used by this app. No Dinantia API credentials are needed.
+`admin_privileges` controls the Alumnes refresh and XLSX import actions.
+No Dinantia API credentials are needed.
 
 From this folder:
 

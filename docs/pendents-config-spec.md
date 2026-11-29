@@ -16,7 +16,10 @@ Every public endpoint checks the normalized active email; blank and other-domain
 emails are rejected. All domain users can read, add, edit, delete, and save the
 complete configuration. Only the domain account with local part `admindomini`
 can import subjects from the schedule in Assignatures. Student XLSX import in
-Alumnes is available to all school-domain users. Schedule import requires the
+Alumnes requires school-domain membership and an exact email match in the
+comma-separated `admin_privileges` Script Property (case-insensitive, trimmed).
+A missing or blank property grants access to nobody, including the owner.
+Schedule import requires the
 exact normalized administrator account; broader administrator properties do not
 grant schedule-import access.
 
@@ -221,8 +224,11 @@ restricted schedule-subject import, and audit checks. Its pending edits and
 filters stay in memory while switching tabs. `Alumnes` is loaded on first access
 and uses the same viewport layout: filters, an independently scrollable table
 with sticky headers, and a footer. Both tabs are available to school-domain
-accounts. Student XLSX import is available to all `@iernestlluch.cat` users;
-each preview and commit endpoint repeats the domain check. The schedule-subject
+accounts. The Alumnes `Actualitzar` and `Importar XLSX` buttons are hidden by
+default and shown only to school accounts listed in `admin_privileges`. The
+initial table load and filters remain available to all school-domain users.
+Manual refresh, import preview, and import commit repeat the administrator check
+on the server before accessing data. The schedule-subject
 import in Assignatures retains its separate `admindomini` restriction.
 
 The Alumnes table shows `ID alumne`, `Alumne/a`, `Correu`, `Grup`,
@@ -240,12 +246,15 @@ Filters are:
   configured level. Same-named subjects at different levels remain distinct.
 
 All filters combine with AND and change only the displayed rows. `Actualitzar`
-reloads cache data. `Importar XLSX` is always visible in the Alumnes footer;
-it is enabled for every school-domain account. Clicking it opens the native
+reloads cache data through an administrator-checked endpoint. Both footer buttons
+are visible only to listed administrators, and disabled while work is in progress.
+The server-rendered capability controls initial visibility even if loading the
+student table fails; each successful load also refreshes it. `Importar XLSX` opens the native
 file picker to choose an XLSX from the computer. The matching/review modal opens
 only when complete rows contain unmatched or ambiguous records. Initial access comes from the
 server-rendered account check, independently of the student-table data request,
-so a load error cannot hide the school user’s import button.
+so a load error cannot hide a listed administrator’s import button or show either
+button to an unlisted user.
 The missing destination sheet is created under a script lock, with headers.
 There are no manual student-row editing or deletion actions in this version.
 
@@ -364,7 +373,7 @@ after the assignments are saved, the result explicitly reports successful import
 with a warning that the relations could not be remembered; reimporting is safe.
 
 Confirmation submits selected IDs and these correction records to `commitPendentsStudentsImport`.
-The server repeats school-domain authorization, obtains the lock, rereads both
+The server repeats school-domain and `admin_privileges` authorization, obtains the lock, rereads both
 canonical sources and destination, and verifies both fingerprints. Source or
 cache changes since preview reject the commit with instructions to reimport.
 All submitted IDs must still exist; canonical names, emails, and groups always
@@ -390,6 +399,7 @@ other source fields beyond student A:D are not read by this workflow.
 
 | Function | Purpose |
 | --- | --- |
-| `getPendentsStudentsData` | Domain-checked cache load and missing-sheet creation; returns subject levels for filter labels. |
+| `getPendentsStudentsData` | Domain-checked initial cache load and missing-sheet creation; returns subject levels and administrator capability. |
+| `refreshPendentsStudentsData` | Domain- and `admin_privileges`-checked manual refresh. |
 | `previewPendentsStudentsImport` | School-domain matching and correction preview. |
 | `commitPendentsStudentsImport` | School-domain validated upsert under a lock. |

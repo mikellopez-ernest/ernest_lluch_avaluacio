@@ -12,11 +12,16 @@ function getPendentsStudentsData() {
     getOrCreateImportAliasesSheet_(grades);
     const rows = readStudentPendingRows_(sheet);
     const config = readConfigurationRows_(getRequiredSheet_(openLogicalTableSpreadsheet_('Grades'), CONFIG_SHEET));
-    return { rows, revision: studentImportDigest_(rows), canImport: true,
+    return { rows, revision: studentImportDigest_(rows), canImport: canManageStudentImports_(),
       subjectLevels: Object.fromEntries(config.map(row => [row.id, row.nivell])) };
   } finally {
     lock.releaseLock();
   }
+}
+
+function refreshPendentsStudentsData() {
+  assertStudentImportUser_();
+  return getPendentsStudentsData();
 }
 
 function previewPendentsStudentsImport(payload) {
@@ -93,6 +98,14 @@ function commitPendentsStudentsImport(payload) {
 
 function assertStudentImportUser_() {
   assertAllowedUser_();
+  if (!canManageStudentImports_()) throw new Error('Cal tenir permisos a admin_privileges per actualitzar o importar alumnes.');
+}
+
+function canManageStudentImports_() {
+  if (!isAllowedUser_()) return false;
+  const email = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  return String(PropertiesService.getScriptProperties().getProperty('admin_privileges') || '')
+    .split(',').map(value => value.trim().toLowerCase()).filter(Boolean).includes(email);
 }
 
 function studentImportDigest_(value) {

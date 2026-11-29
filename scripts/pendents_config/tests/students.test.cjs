@@ -9,7 +9,7 @@ const student = (id, name, group = '2n ESO A', email = 'example@school.test') =>
 const subject = (id, name = 'Matemàtiques', level = '1r ESO') => ({ id, name, level });
 const source = (sourceRow = 2, name = 'Anna Exemple', group = '2n ESO A', subject = 'Matemàtiques 1r') => ({ sourceRow, name, group, subject });
 function context(email = 'admindomini@iernestlluch.cat') {
-  const ctx = vm.createContext({ Date, Session: { getActiveUser: () => ({ getEmail: () => email }) },
+  const ctx = vm.createContext({ Date, PropertiesService: { getScriptProperties: () => ({ getProperty: name => name === 'admin_privileges' ? 'admindomini@iernestlluch.cat' : null }) }, Session: { getActiveUser: () => ({ getEmail: () => email }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) }, SpreadsheetApp: { flush() {} },
     Utilities: { DigestAlgorithm: { SHA_256: 'sha256' }, computeDigest: (_, text) => crypto.createHash('sha256').update(text).digest(), base64EncodeWebSafe: bytes => Buffer.from(bytes).toString('base64url') } });
   for (const name of ['Code.js','Students.js','ImportAliases.js']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',name),'utf8'),ctx);
@@ -76,10 +76,29 @@ test('commit revalidates both sources and destination before writing and is idem
   assert.throws(()=>ctx.commitPendentsStudentsImport(request),/taula ha canviat/);
   const second=ctx.commitPendentsStudentsImport(payload(ctx.previewPendentsStudentsImport({rows:[source()]})));assert.equal(second.added,0);assert.equal(second.updated,1);assert.equal(second.rows[0].id,result.rows[0].id);
 });
-test('school accounts can select and import student files, while outside accounts are rejected',()=>{
-  const {ctx}=setup('teacher@iernestlluch.cat');assert.equal(ctx.getPendentsStudentsData().canImport,true);
+test('unlisted school accounts can read students but cannot refresh or import, while listed admins can',()=>{
+  const {ctx}=setup('teacher@iernestlluch.cat');assert.equal(ctx.getPendentsStudentsData().canImport,false);
+  for (const name of ['refreshPendentsStudentsData','previewPendentsStudentsImport','commitPendentsStudentsImport']) {
+    assert.throws(()=>ctx[name]({}),/admin_privileges/);
+  }
+  ctx.PropertiesService.getScriptProperties=()=>({getProperty:()=> ' first@iernestlluch.cat, TEACHER@IERNESTLLUCH.CAT , '});
+  assert.equal(ctx.refreshPendentsStudentsData().canImport,true);
   assert.equal(ctx.commitPendentsStudentsImport(payload(ctx.previewPendentsStudentsImport({rows:[source()]}))).added,1);
-  const outside=context('user@outside.test');assert.throws(()=>outside.getPendentsStudentsData(),/Accés restringit/);assert.throws(()=>outside.previewPendentsStudentsImport({}),/Accés restringit/);assert.throws(()=>outside.commitPendentsStudentsImport({}),/Accés restringit/);
+  const outside=context('user@outside.test');
+  outside.PropertiesService.getScriptProperties=()=>({getProperty:()=> 'user@outside.test'});
+  for (const name of ['getPendentsStudentsData','refreshPendentsStudentsData','previewPendentsStudentsImport','commitPendentsStudentsImport']) {
+    assert.throws(()=>outside[name]({}),/Accés restringit/);
+  }
+});
+test('admin privileges use exact email membership and deny a missing or blank property even for the owner',()=>{
+  const ctx=context();let value=null;
+  ctx.PropertiesService.getScriptProperties=()=>({getProperty:name=>{assert.equal(name,'admin_privileges');return value;}});
+  for (const candidate of [null,'','  ','other@iernestlluch.cat','prefix-admindomini@iernestlluch.cat','admindomini@iernestlluch.cat.other']) {
+    value=candidate;assert.equal(ctx.canManageStudentImports_(),false);
+    assert.throws(()=>ctx.previewPendentsStudentsImport({}),/admin_privileges/);
+    assert.throws(()=>ctx.commitPendentsStudentsImport({}),/admin_privileges/);
+  }
+  value=' ADMINDOMINI@IERNESTLLUCH.CAT ';assert.equal(ctx.canManageStudentImports_(),true);
 });
 test('input bounds and an incompatible destination fail without replacing data',()=>{
   const ctx=context();assert.throws(()=>ctx.validateStudentImportSource_([]),/20.000/);assert.throws(()=>ctx.validateStudentImportSource_([{name:123,group:'',subject:''}]),/incorrecte/);assert.throws(()=>ctx.readStudentPendingRows_(sheet([['wrong'],['keep me']])),/Columnes/);
@@ -191,4 +210,12 @@ test('conflicting corrections for one source group are rejected before either sh
   const {ctx,aliases,destination}=setup();const request=rememberRequest(ctx,[source(2,'Alias Anna','2n ESO A','Mates 1r'),source(3,'Alias Anna','2n ESO A','Mates 1r')]);
   request.pairs[1].subjectId='2';request.corrections[1].subjectId='2';
   assert.throws(()=>ctx.commitPendentsStudentsImport(request),/equivalències diferents/);assert.equal(destination.data.length,1);assert.equal(aliases.data.length,1);
+});
+
+test('revoking admin_privileges after preview prevents commit without changing assignments or aliases',()=>{
+  const {ctx,destination,aliases}=setup();const request=payload(ctx.previewPendentsStudentsImport({rows:[source()]}));
+  const before=JSON.stringify([destination.data,aliases.data]);
+  ctx.PropertiesService.getScriptProperties=()=>({getProperty:()=>''});
+  assert.throws(()=>ctx.commitPendentsStudentsImport(request),/admin_privileges/);
+  assert.equal(JSON.stringify([destination.data,aliases.data]),before);
 });

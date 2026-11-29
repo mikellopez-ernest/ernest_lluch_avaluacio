@@ -33,12 +33,14 @@
   updateImportAccess();
 
   function updateImportAccess() {
-    importButton.hidden = false;
+    importButton.hidden = !studentsState.canImport;
+    reloadButton.hidden = !studentsState.canImport;
+    reloadButton.disabled = working || !studentsState.canImport;
     importButton.disabled = working || !studentsState.canImport;
     importButton.title = studentsState.canImport ? 'Selecciona el fitxer XLSX per importar alumnes'
-      : 'Cal un compte @iernestlluch.cat per importar alumnes';
+      : 'Cal tenir permisos a admin_privileges per importar alumnes';
     importButton.setAttribute('aria-label', studentsState.canImport ? 'Importar XLSX'
-      : 'Importar XLSX: cal un compte @iernestlluch.cat');
+      : 'Importar XLSX: cal tenir permisos a admin_privileges');
   }
   function textKey(value) {
     return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -48,7 +50,6 @@
   }
   function work(value, text) {
     working = value; setBusy(value, text);
-    reloadButton.disabled = value;
     updateImportAccess();
   }
   function studentFail(error) { work(false); message(error.message || 'No s’ha pogut completar l’operació.', true); }
@@ -103,15 +104,20 @@
     updateImportAccess();
     renderStudentFilters(); renderStudents();
   }
-  function loadStudents() {
+  function loadStudents(refresh = false) {
     work(true, 'Carregant alumnes…');
-    google.script.run.withSuccessHandler(data => { applyStudentData(data); work(false); message('Alumnes carregats'); })
-      .withFailureHandler(studentFail).getPendentsStudentsData();
+    const request = google.script.run.withSuccessHandler(data => { applyStudentData(data); work(false); message('Alumnes carregats'); })
+      .withFailureHandler(studentFail);
+    if (refresh) request.refreshPendentsStudentsData();
+    else request.getPendentsStudentsData();
   }
   nameFilter.addEventListener('input', renderStudents);
   groupFilter.addEventListener('change', renderStudents);
   subjectFilter.addEventListener('change', renderStudents);
-  reloadButton.addEventListener('click', loadStudents);
+  reloadButton.addEventListener('click', () => {
+    if (working || !studentsState.canImport) return;
+    loadStudents(true);
+  });
   importButton.addEventListener('click', () => {
     if (working || !studentsState.canImport) return;
     if (dirty) { message('Desa primer els canvis de la pestanya Assignatures abans d’importar alumnes.', true); return; }
@@ -141,7 +147,7 @@
   }
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0]; fileInput.value = '';
-    if (!file) return;
+    if (!file || working || !studentsState.canImport) return;
     work(true, 'Llegint el fitxer XLSX…');
     try {
       if (!/\.xlsx$/i.test(file.name) || file.size > 15 * 1024 * 1024) throw new Error('Selecciona un fitxer XLSX de com a màxim 15 MB.');
@@ -260,7 +266,7 @@
   cancelButton.addEventListener('click', closeReview);
   reviewDialog.addEventListener('cancel', event => { event.preventDefault(); closeReview(); });
   function submitStudentImport(fromDialog) {
-    if (committing || !preview) return;
+    if (committing || !preview || !studentsState.canImport) return;
     const rows = preview.rows.filter(row => !row.ignore);
     if (!rows.length || rows.some(row => !row.studentId || !row.subjectId)) { reviewError.textContent = 'Resol totes les files o marca-les per ometre.'; reviewError.hidden = false; return; }
     committing = true; cancelButton.disabled = true; reviewError.hidden = true;

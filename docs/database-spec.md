@@ -1109,7 +1109,8 @@ For leave calculations:
 
 Located in `Grades`. Created automatically when Alumnes loads, when an import is
 previewed, or by `grantPermissionsManually`. This stores confirmed manual XLSX
-import choices shared by school-domain users.
+import choices shared by school-domain administrators listed in this app’s
+`admin_privileges` Script Property.
 
 | Column | Header | Meaning |
 | --- | --- | --- |

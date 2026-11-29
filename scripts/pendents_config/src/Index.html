@@ -117,7 +117,7 @@
         <div class="table-title">Alumnes <span id="studentCount"></span></div>
         <div class="scroll"><table class="students-table"><thead><tr><th scope="col">ID alumne</th><th scope="col">Alumne/a</th><th scope="col">Correu</th><th scope="col">Grup</th><th scope="col">Assignatura</th><th scope="col">Curs</th></tr></thead><tbody id="studentRows"></tbody></table></div>
       </section>
-      <footer><div id="studentStatus" role="status" aria-live="polite"></div><button id="studentReload" disabled>Actualitzar</button><button id="studentImport" class="primary" data-can-import="<?= isAllowedUser_() ? 'true' : 'false' ?>" disabled>Importar XLSX</button><input id="studentFile" type="file" accept=".xlsx" hidden></footer>
+      <footer><div id="studentStatus" role="status" aria-live="polite"></div><button id="studentReload" hidden disabled>Actualitzar</button><button id="studentImport" class="primary" data-can-import="<?= canManageStudentImports_() ? 'true' : 'false' ?>" hidden disabled>Importar XLSX</button><input id="studentFile" type="file" accept=".xlsx" hidden></footer>
     </div>
   </main>
   <div id="overlay" hidden role="status" aria-live="polite"><div class="spinner"></div><div id="busyText">Carregant…</div></div>

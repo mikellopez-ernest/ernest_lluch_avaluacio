@@ -228,6 +228,16 @@
         text-decoration: underline;
       }
 
+      .receipt-status {
+        display: inline-block;
+        font-size: 19px;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .receipt-status.received { color: #137333; }
+      .receipt-status.pending { color: #b3261e; }
+
       .closed-pdf-actions {
         display: grid;
         gap: 4px;
@@ -1046,20 +1056,22 @@
         }
 
         const header = document.createElement('tr');
-        ['Alumne', 'Butlletí', 'Enviat'].forEach(text => {
+        const needsConfirmation = Boolean(state.evaluationData && state.evaluationData.evaluation &&
+          state.evaluationData.evaluation.needConfirmation);
+        ['Alumne', 'Butlletí', 'Enviat'].concat(needsConfirmation ? ['Rebut'] : []).forEach(text => {
           const th = document.createElement('th');
           th.textContent = text;
           header.appendChild(th);
         });
         tableHead.appendChild(header);
 
-        rows.forEach(row => tableBody.appendChild(renderClosedRow(row)));
+        rows.forEach(row => tableBody.appendChild(renderClosedRow(row, needsConfirmation)));
         tableWrap.hidden = false;
         updateNavigationButtons();
         updateActionButtons();
       }
 
-      function renderClosedRow(row) {
+      function renderClosedRow(row, needsConfirmation) {
         const tr = document.createElement('tr');
         tr.className = 'closed-row';
         tr.dataset.student = row.studentFullName || '';
@@ -1116,6 +1128,21 @@
           sentCell.appendChild(link);
         }
         tr.appendChild(sentCell);
+
+        if (needsConfirmation) {
+          const receivedCell = document.createElement('td');
+          receivedCell.className = 'action-cell';
+          const status = document.createElement('span');
+          const confirmations = row.confirmations || [];
+          status.className = `receipt-status ${confirmations.length ? 'received' : 'pending'}`;
+          status.textContent = confirmations.length ? '✓' : '✕';
+          status.setAttribute('aria-label', confirmations.length ? 'Recepció confirmada' : 'Recepció pendent');
+          status.title = confirmations.length
+            ? confirmations.map(item => `${item.email || 'Contacte'}: ${item.datetime || 'data no disponible'}`).join('\n')
+            : 'Pendent de confirmació';
+          receivedCell.appendChild(status);
+          tr.appendChild(receivedCell);
+        }
 
         return tr;
       }

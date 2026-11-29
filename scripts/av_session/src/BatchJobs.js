@@ -300,6 +300,7 @@ function processAvBatchJob_(infrastructure, job) {
   const context = {
     gradesSpreadsheet,
     evaluation,
+    config: readEvaluationConfig_(gradesSpreadsheet, evaluation.sheetName),
     tutoriaRows: readAllTutoriaRows_(gradesSpreadsheet, evaluation.sheetName),
     evaluationTable: job.job_type === AV_JOB_GENERATE
       ? readEvaluationTable_(getRequiredSheet_(gradesSpreadsheet, evaluation.sheetName))
@@ -378,13 +379,17 @@ function processAvEmailItem_(infrastructure, job, item, context) {
 
     const testEmail = String(job.test_email || '').trim();
     const deliveryEmail = testEmail || item.intended_email;
+    const confirmationUrl = context.config.needConfirmation
+      ? buildBulletinConfirmationUrl_(context.evaluation, tutoriaRow,
+        { email: testEmail || item.intended_email }, item.group_name, Boolean(testEmail))
+      : '';
     const email = buildBulletinEmail_({ evaluation: context.evaluation }, Object.assign({}, tutoriaRow, {
       bulletinUrl
-    }));
+    }), confirmationUrl);
     const testPrefix = testEmail ? `[PROVA per a ${item.intended_email}] ` : '';
     const reference = `Referència d'auditoria: ${item.dispatch_token}`;
     const htmlBody = `${email.htmlBody}<p style="font-size:9px;color:#666">${escapeHtml_(reference)}</p>`;
-    const textBody = buildAvBulletinTextBody_(context.evaluation, tutoriaRow, bulletinUrl, reference);
+    const textBody = buildAvBulletinTextBody_(context.evaluation, tutoriaRow, bulletinUrl, reference, confirmationUrl);
     const draft = GmailApp.createDraft(deliveryEmail, `${testPrefix}${email.subject}`, textBody, {
       htmlBody,
       name: 'Institut Ernest Lluch i Martín'
@@ -696,21 +701,26 @@ function getAvBulletinTestEmail_() {
     .getProperty(AV_BULLETIN_TEST_EMAIL_PROPERTY) || '').trim();
 }
 
-function buildAvBulletinTextBody_(evaluation, tutoriaRow, bulletinUrl, reference) {
-  return [
+function buildAvBulletinTextBody_(evaluation, tutoriaRow, bulletinUrl, reference, confirmationUrl) {
+  const lines = [
     'Benvolguda família,',
     '',
     `Us fem arribar el butlletí de la sessió d'avaluació de ${tutoriaRow.studentFullName}, corresponent a l'avaluació ${evaluation.name}.`,
     '',
     'Podeu consultar-lo en aquest enllaç:',
-    bulletinUrl,
+    bulletinUrl
+  ];
+  if (confirmationUrl) {
+    lines.push('', 'Podeu confirmar que l\'heu rebut en aquest enllaç:', confirmationUrl);
+  }
+  return lines.concat([
     '',
     'Atentament,',
     'Institut Ernest Lluch i Martín',
     'Cunit',
     '',
     reference
-  ].join('\n');
+  ]).join('\n');
 }
 
 function ensureAvBatchInfrastructure_() {

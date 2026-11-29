@@ -302,10 +302,37 @@ contains subject-evaluation options, optional column C named
 `avaluacio_reduit` contains reduced labels, optional column D named `Color`
 contains colors, and concept columns start after those metadata columns. An
 optional final column named `need_confirmation` contains a Boolean in row 2;
-it is reserved metadata and is excluded from custom concepts. If absent, its
-value is `FALSE`.
-The backend returns these metadata maps as `subjectEvaluationReducedNames` and
+when it is absent, the value is interpreted as `FALSE`.
+It is reserved metadata and is excluded from custom concepts. The backend
+returns these metadata maps as `subjectEvaluationReducedNames` and
 `subjectEvaluationColors`, and exposes the Boolean as `needConfirmation`.
+
+### Confirmation of bulletin reception
+
+When `need_confirmation = TRUE`, every closed-evaluation bulletin email keeps
+the clean PDF URL and also includes the button **Confirmar que l'he rebut**.
+The button opens the evaluation-session endpoint using a signed, single-click
+token that expires after 365 days. The token binds the evaluation, group,
+student and intended contact without exposing the contact email address.
+
+The confirmation route is available to families without a Google sign-in; all
+other routes continue to enforce the internal `@iernestlluch.cat` access check.
+A receipt is only accepted while the evaluation remains `Tancada`, its config
+still has `need_confirmation = TRUE`, the contact is one of the first two
+Dinantia contacts for the student, and the token is valid.
+
+The first click by each contact is recorded in the optional pairs
+`read1_email` / `read1_datetime` and `read2_email` / `read2_datetime` in
+`{sheet_name}_tutoria`. Reopening the same link is idempotent and does not
+alter the initial timestamp. Test messages redirected by `bulletin_test_email`
+also include a confirmation link, bound to that exact test address. Such a
+link is only accepted while the same test-mode property remains active, and it
+records the test address rather than a Dinantia contact.
+
+For an eligible closed evaluation, the administrative table includes the
+**Rebut** column. A red cross means no receipt is recorded; a green tick means
+at least one receipt is recorded, and its hover tooltip lists the contact email
+or emails and timestamps.
 
 Below the table, the UI shows a text area titled `Comentari del tutor`. It is
 approximately three text rows tall. The field is student-scoped: it is enabled
