@@ -83,7 +83,10 @@ project, deployment, and spreadsheet identifiers out of Git.
    refresh and XLSX import. Schedule-subject import in
    Assignatures remains restricted to `admindomini`, checked on the server.
 
-The manifest uses V8, Europe/Madrid, spreadsheet read/write, and user email.
+The manifest uses V8, Europe/Madrid, spreadsheet read/write, user email, Drive,
+and external requests for temporary-spreadsheet XLSX conversion. Before deploying
+this export update, run `authorizePendentsXlsxExportServices` once as the owner
+and approve the added Google permissions; the function verifies create/export/Trash.
 `admin_privileges` controls the Alumnes refresh and XLSX import actions.
 No Dinantia API credentials are needed.
 
@@ -106,3 +109,36 @@ node --test scripts/pendents_config/tests/*.test.cjs
 ```
 
 Run that command from the repository root. Tests cover import grouping, payload validation, access control, conflict rejection, and batch saves.
+
+
+## Filtered XLSX downloads
+
+The floating document button at the bottom right downloads the active tab’s
+filtered rows, including those below the scroll area. All school-domain viewers
+can export. Subjects include applied recovery criteria and displayed audit data;
+students include their six visible fields and the configured subject level.
+Draft subject edits are included. Hidden row/subject IDs are omitted. Each file
+uses a fixed schema and includes blank columns. The server creates and formats a
+temporary private spreadsheet, exports a real XLSX, and moves the temporary file
+to Trash. The browser downloads the returned bytes without a public Drive link.
+
+## Pending-subject notification emails
+
+The Alumnes envelope button is restricted to `admin_privileges` users. It prepares
+one email per student containing every pending subject, its level, and the saved
+recovery criteria, using the approved post-holiday introduction and current
+teacher contact wording. It includes the student and all valid contact addresses
+from `Dinantia` -> `contacts_cache`, deduplicated per student. Table filters do
+not limit this campaign. The popup previews recipients, omissions, quota and a
+sample message; nothing is sent before explicit confirmation.
+
+Confirmed sends use a private Drive snapshot and `Grades` ->
+`pendents_email_deliveries` for a persistent audit. The browser processes bounded
+chunks while open. Reopen the envelope to confirm resumption after interruption
+or quota exhaustion. Accepted messages are skipped; uncertain results are marked
+for review and never automatically retried. No background trigger is installed.
+
+Before deploying this update, run `authorizePendentsEmailServices` as
+`admindomini@iernestlluch.cat` and approve the added `script.send_mail` permission.
+The authorization probe checks quota and sends no email. Do not run real send
+endpoints for deployment verification. Unit/UI tests mock all mail submissions.

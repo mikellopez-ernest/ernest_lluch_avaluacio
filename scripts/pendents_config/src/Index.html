@@ -49,12 +49,14 @@
     @media (hover: none) { button.delete-row { opacity: 1; pointer-events: auto; } }
     [hidden] { display: none !important; }
     .empty { text-align: center; color: #758397; padding: 64px 20px; line-height: 1.7; }
-    footer { display: flex; align-items: center; gap: 12px; min-height: 54px; flex-shrink: 0; }
+    footer { padding-right: 84px; display: flex; align-items: center; gap: 12px; min-height: 54px; flex-shrink: 0; }
     #status { margin-right: auto; font-size: 13px; color: #52657d; max-width: 55%; }
     #status.error { color: #b32d2e; }
     button { border: 1px solid #ccd6e2; background: white; color: #24456b; border-radius: 8px; padding: 11px 21px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; white-space: nowrap; }
     button.primary { background: #255b97; color: white; border-color: #255b97; }
     button:disabled { opacity: .45; cursor: default; }
+    .export-fab { position: fixed; right: 26px; bottom: 26px; width: 66px; height: 66px; border-radius: 50%; padding: 18px; display: grid; place-items: center; background: #255b97; color: white; border: 0; box-shadow: 0 5px 18px #172b4533; z-index: 5; }
+    .export-fab:hover { background: #1b487b; } .export-fab svg { width: 28px; height: 28px; }
     #overlay { position: fixed; inset: 0; background: #f3f5f8c9; z-index: 10; display: grid; place-content: center; text-align: center; gap: 14px; }
     #overlay[hidden] { display: none; }
     .spinner { width: 28px; height: 28px; border: 3px solid #cedae7; border-top-color: #255b97; border-radius: 50%; animation: spin .8s linear infinite; margin: auto; }
@@ -86,7 +88,13 @@
     .review-source { max-width: 220px; font-size: 12px; }
     .review-issue { display: block; color: #a24525; font-size: 11px; margin-top: 5px; }
     .review-pager { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 13px; }
-    #studentImportError { color: #b32d2e; }
+    #studentImportError, #pendingEmailError { color: #b32d2e; }
+    #studentEmail { padding: 9px; width: 42px; height: 42px; flex: 0 0 42px; display: inline-grid; place-items: center; }
+    #studentEmail svg { width: 22px; height: 22px; }
+    #pendingEmailDialog { width: min(1050px, calc(100vw - 32px)); }
+    .email-preview-table { min-width: 760px; table-layout: auto; } .email-preview-table th { width: auto; }
+    .email-preview-table td { white-space: pre-line; vertical-align: top; overflow-wrap: anywhere; }
+    #pendingEmailSampleBody { white-space: pre-wrap; font: inherit; font-size: 13px; line-height: 1.6; color: #52657d; }
   </style>
 </head>
 <body>
@@ -117,9 +125,10 @@
         <div class="table-title">Alumnes <span id="studentCount"></span></div>
         <div class="scroll"><table class="students-table"><thead><tr><th scope="col">ID alumne</th><th scope="col">Alumne/a</th><th scope="col">Correu</th><th scope="col">Grup</th><th scope="col">Assignatura</th><th scope="col">Curs</th></tr></thead><tbody id="studentRows"></tbody></table></div>
       </section>
-      <footer><div id="studentStatus" role="status" aria-live="polite"></div><button id="studentReload" hidden disabled>Actualitzar</button><button id="studentImport" class="primary" data-can-import="<?= canManageStudentImports_() ? 'true' : 'false' ?>" hidden disabled>Importar XLSX</button><input id="studentFile" type="file" accept=".xlsx" hidden></footer>
+      <footer><div id="studentStatus" role="status" aria-live="polite"></div><button id="studentEmail" type="button" title="Enviar matèries pendents per correu" aria-label="Enviar matèries pendents per correu" data-can-email="<?= canManageStudentImports_() ? 'true' : 'false' ?>" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></svg></button><button id="studentReload" hidden disabled>Actualitzar</button><button id="studentImport" class="primary" data-can-import="<?= canManageStudentImports_() ? 'true' : 'false' ?>" hidden disabled>Importar XLSX</button><input id="studentFile" type="file" accept=".xlsx" hidden></footer>
     </div>
   </main>
+  <button id="xlsxExport" class="export-fab" type="button" title="Exportar assignatures visibles a XLSX" aria-label="Exportar assignatures visibles a XLSX" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg></button>
   <div id="overlay" hidden role="status" aria-live="polite"><div class="spinner"></div><div id="busyText">Carregant…</div></div>
   <dialog id="criteriaDialog" aria-labelledby="criteriaTitle" aria-describedby="criteriaContext">
     <h2 id="criteriaTitle">Criteris de recuperació</h2>
@@ -140,9 +149,17 @@
     <p id="studentImportError" role="alert" hidden></p>
     <div class="dialog-actions"><button id="studentImportCancel" type="button">Cancel·lar</button><button id="studentImportConfirm" type="button" class="primary">Importar les files revisades</button></div>
   </dialog>
+  <dialog id="pendingEmailDialog" aria-labelledby="pendingEmailTitle">
+    <h2 id="pendingEmailTitle">Enviar matèries pendents</h2>
+    <p id="pendingEmailSummary"></p>
+    <div class="review-scroll"><table class="email-preview-table"><thead><tr><th scope="col">Alumne/a</th><th scope="col">Destinataris</th><th scope="col">Matèries pendents</th><th scope="col">Incidències</th></tr></thead><tbody id="pendingEmailRows"></tbody></table></div>
+    <details><summary>Exemple del primer correu</summary><p id="pendingEmailSampleSubject"></p><pre id="pendingEmailSampleBody"></pre></details>
+    <p id="pendingEmailError" role="alert" hidden></p>
+    <div class="dialog-actions"><button id="pendingEmailCancel" type="button">Cancel·lar</button><button id="pendingEmailConfirm" type="button" class="primary">Confirmar i enviar</button></div>
+  </dialog>
   <?!= HtmlService.createHtmlOutputFromFile('XlsxLibrary').getContent(); ?>
   <script>
-    let state = { rows: [], levels: [], departments: [], revision: '', canImport: false };
+    let state = { rows: [], visibleRows: [], levels: [], departments: [], revision: '', canImport: false };
     let dirty = false;
     let busy = false;
     const body = document.getElementById('rows');
@@ -219,6 +236,7 @@
     function setStatus(message, error = false) { status.textContent = message; status.classList.toggle('error', error); }
     function setBusy(value, message) {
       busy = value;
+      document.getElementById('xlsxExport').disabled = value;
       document.getElementById('overlay').hidden = !value;
       document.getElementById('busyText').textContent = message || '';
       saveButton.disabled = value || !dirty;
@@ -254,6 +272,7 @@
       let focusInput;
       const visible = state.rows.filter(row => (!filter.value || row.nivell === filter.value)
         && (!departmentFilter.value || row.departament === departmentFilter.value));
+      state.visibleRows = visible.slice();
       visible.forEach(row => {
         const tr = document.createElement('tr');
         const criteriaCell = document.createElement('td');
@@ -317,6 +336,11 @@
       document.getElementById('count').textContent = visible.length + ' de ' + state.rows.length;
       if (focusInput) { focusInput.scrollIntoView({ block: 'nearest' }); focusInput.focus({ preventScroll: true }); }
     }
+    function getVisibleSubjectExportRows() {
+      return (state.visibleRows || []).map(row => ({ nivell: row.nivell || '', assignatura: row.assignatura || '',
+        departament: row.departament || '', criteris_recuperacio: row.criteris_recuperacio || '',
+        updated_by_name: row.updated_by_name || row.updated_by || '', updated_at: row.updated_at || '' }));
+    }
     filter.addEventListener('change', render);
     departmentFilter.addEventListener('change', render);
     newButton.addEventListener('click', () => {
@@ -353,5 +377,7 @@
     }).withFailureHandler(fail).getPendentsConfigurationData();
   </script>
 <?!= HtmlService.createHtmlOutputFromFile('StudentsClient').getContent(); ?>
+<?!= HtmlService.createHtmlOutputFromFile('ExportClient').getContent(); ?>
+<?!= HtmlService.createHtmlOutputFromFile('EmailClient').getContent(); ?>
 </body>
 </html>

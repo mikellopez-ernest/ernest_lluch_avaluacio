@@ -1,0 +1,36 @@
+<script>
+(() => {
+  const button = document.getElementById('xlsxExport');
+  function isStudentsTab() { return document.getElementById('studentsTab').getAttribute('aria-selected') === 'true'; }
+  function updateLabel() {
+    const label = 'Exportar ' + (isStudentsTab() ? 'alumnes' : 'assignatures') + ' visibles a XLSX';
+    button.title = label; button.setAttribute('aria-label', label);
+  }
+  ['subjectsTab', 'studentsTab'].forEach(id => document.getElementById(id).addEventListener('click', updateLabel));
+  updateLabel();
+  button.addEventListener('click', () => {
+    if (busy) return;
+    const students = isStudentsTab();
+    const rows = students ? window.getVisibleStudentExportRows() : getVisibleSubjectExportRows();
+    const showMessage = students ? window.setStudentExportStatus : setStatus;
+    if (!rows.length) { showMessage('No hi ha dades visibles per exportar.', true); return; }
+    setBusy(true, 'Generant XLSX…');
+    google.script.run.withSuccessHandler(data => {
+      try {
+        if (!data || !data.base64 || data.mimeType !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+          throw new Error('No s’ha rebut un fitxer XLSX vàlid.');
+        }
+        const bytes = Uint8Array.from(atob(data.base64), character => character.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: data.mimeType }));
+        const link = document.createElement('a'); link.href = url; link.download = data.fileName;
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showMessage(rows.length + ' files exportades a XLSX.' + (data.cleanupWarning ? ' ' + data.cleanupWarning : ''), !!data.cleanupWarning);
+      } catch (error) { showMessage(error.message || 'No s’ha pogut descarregar el fitxer XLSX.', true); }
+      finally { setBusy(false); }
+    }).withFailureHandler(error => {
+      setBusy(false); showMessage(error.message || 'No s’ha pogut generar el fitxer XLSX.', true);
+    }).createPendentsXlsx({ kind: students ? 'students' : 'subjects', rows });
+  });
+})();
+</script>

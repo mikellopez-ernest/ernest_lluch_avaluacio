@@ -403,3 +403,151 @@ other source fields beyond student A:D are not read by this workflow.
 | `refreshPendentsStudentsData` | Domain- and `admin_privileges`-checked manual refresh. |
 | `previewPendentsStudentsImport` | School-domain matching and correction preview. |
 | `commitPendentsStudentsImport` | School-domain validated upsert under a lock. |
+
+
+## Exporting filtered rows to XLSX
+
+One floating document/download button is available to every authorized school
+account on both tabs, fixed 26 px from the bottom and right edges, circular,
+66 × 66 px, with a tooltip and accessible name for the active tab. Footer space
+is reserved so it does not cover save/import controls. It exports the active tab
+only. The retained renderer snapshot supplies all filtered rows in their current
+order, including rows below the scroll area. HTML table cells are never scraped.
+Unsaved subject edits and applied criteria are included. Empty results show a
+message without calling the server. Export is disabled while the loading overlay
+is active.
+
+Assignatures exports Nivell, Assignatura, Departament, Criteris de recuperació,
+Últim canvi per, and Últim canvi el. The updater is the displayed teacher name
+with email fallback; the datetime is exported as a real date cell in the Madrid
+time zone. Alumnes exports its six displayed fields, in display order: ID alumne,
+Alumne/a, Correu, Grup, Assignatura, Curs. Internal cache IDs and subject IDs are
+excluded. All fixed columns remain present even when blank.
+
+`createPendentsXlsx` repeats domain authorization, permits only those two fixed
+schemas, ignores additional client properties, and bounds row/text sizes before
+creating files. It writes one rectangular array to a private temporary Google
+spreadsheet, extends the grid if necessary, formats Arial 10, pale-green bold
+headers, wrapped cells, a frozen first row, and column widths between 90 and
+360 px. Identifiers remain text; formula-leading text is escaped. No formulas or
+public links are generated. The temporary file is exported through Drive’s XLSX
+export endpoint using a server-only OAuth token; failures are reported. Cleanup
+attempts to move the temporary file to Trash on success or failure. A cleanup
+failure is reported explicitly rather than hiding a leftover temporary file.
+
+The response contains only filename, MIME type, base64 bytes and an optional
+cleanup warning. The browser decodes a Blob and downloads it, then revokes its
+object URL. Success and failure clear the overlay and report the result in the
+active tab’s status area.
+
+The manifest adds Drive and external-request scopes to the existing Sheets and
+email scopes. Before updating the stable deployment, the owner must run
+`authorizePendentsXlsxExportServices` once, approve Google’s required permissions,
+and verify the create/export/Trash probe succeeds. This owner-only setup function
+uses fictional data and never modifies a database sheet. It fails if export or
+cleanup cannot be verified.
+
+## Pending-subject email notifications
+
+An envelope icon in the Alumnes footer, `Enviar matèries pendents per correu`, is
+hidden by default. It is shown only when the authenticated school email appears
+in the comma-separated `admin_privileges` Script Property. Every preview, batch
+creation and processing endpoint repeats this authorization. Domain viewers
+retain their existing table and XLSX access. Unsaved Assignatures edits must be
+saved before preparing notifications.
+
+This action covers ALL students and ALL subject assignments in
+`Grades -> pendents_students_cache`, regardless of the current UI filters. It
+joins `subject_id` to `pendents_config.id` for the canonical subject name, level,
+and recovery criteria. Missing/deleted subject references and conflicting
+name/email values for one student ID block preparation. Criteria containing
+only whitespace use `Criteris de recuperació pendents de publicar.`
+
+Contacts come from `Dinantia -> contacts_cache`, joined by exact trimmed
+`student_id`. All contact rows are considered, including the third and later
+contacts. The first-two-contacts rule for evaluation bulletins does not apply.
+The cached student email and all valid contact emails are trimmed, normalized to
+lowercase and deduplicated within each student's message. Missing/invalid
+addresses are listed in the confirmation. A student with no valid address is
+explicitly counted as skipped. The same family address may correctly receive a
+separate message for each sibling. The first address (the student when present)
+is `To`, and remaining addresses are `Bcc`, so additional contact addresses are hidden from the visible recipient list.
+No message includes another student’s pending-subject information.
+
+The confirmation dialog lists each student's name, actual recipient addresses,
+all subject names with levels, and address issues. It shows total students,
+ready/skipped students, recipient quota, missing criteria, and a complete example
+of the first message. Cancel and preview never enqueue or send. Only the explicit
+`Confirmar i enviar a N alumnes` button authorizes creating the batch and
+processing it. A quota insufficient for the whole new campaign blocks creation;
+no subset is silently sent. The current filters have no effect on recipients.
+
+### Approved email template
+
+Subject: `Matèries pendents i criteris de recuperació — {{nom_alumne}}`
+
+Hola, {{nom_alumne}},
+
+Benvolguda família,
+
+Després de les vacances començarà el procés d’avaluació de les matèries pendents
+de cursos anteriors. Per això, és molt important que cada alumne tingui clar
+quines matèries ha de recuperar i quins són els criteris de recuperació de
+cadascuna.
+
+Us demanem que reviseu amb atenció la informació següent:
+
+**{{assignatura}} — {{nivell}}**
+
+**Criteris de recuperació:**
+
+{{criteris_recuperacio}}
+
+The subject/level/criteria block repeats for every pending subject, ordered by
+level and subject name.
+
+Cal seguir els criteris indicats per recuperar cada matèria. Si detecteu alguna
+errada en la relació de matèries pendents o teniu qualsevol dubte, l’alumne ha de
+posar-se en contacte amb el professor que actualment imparteix aquesta matèria.
+
+Atentament,
+
+L’equip docent
+
+Both plain text and HTML are generated on the server. HTML values are escaped;
+criteria newlines are retained. The executing owner sends the messages through
+MailApp with display name `L’equip docent`. Subjects/recipients/bodies are never
+accepted from the browser as sending instructions.
+
+### Progress and safe resumption
+
+`getPendentsEmailPreview` creates no emails. It reads a canonical data snapshot
+and returns its revision. `startPendentsEmailBatch` requires explicit confirmation,
+rechecks source/contact/content revision and quota under the script lock, and
+rejects a second active batch. It stores a private immutable JSON plan in the
+owner's Drive and appends one `PENDING` delivery per eligible student to
+`Grades -> pendents_email_deliveries`. Plans are retained for audit/resumption,
+with no public link or sharing changes.
+
+`processPendentsEmailBatch` requires the confirmed batch ID and administrator
+permission. It processes at most ten messages or 45 seconds per call. The browser
+requests successive chunks and displays progress while the page remains open;
+no trigger or automatic background sending is installed. Quota exhaustion pauses
+remaining deliveries. Closing the page preserves the pending batch. Reopening
+the envelope shows the original confirmed snapshot and requires confirmation to
+resume. New criteria/contact edits do not mutate a campaign already confirmed.
+
+Each delivery is flushed as `SENDING` BEFORE calling MailApp, then `SENT` after
+the call succeeds. A stale `SENDING` state or a mail exception becomes
+`UNCERTAIN` and is never automatically retried. This prevents a lost server reply
+or interrupted write from causing a duplicate send. Administrators must review
+uncertain results before any deliberate new campaign. `SENT` means MailApp
+accepted the message, not confirmation of delivery to the inbox. New campaigns
+can deliberately resend after a fresh confirmation; resuming a campaign skips
+all previously accepted and uncertain deliveries.
+
+The manifest adds only `https://www.googleapis.com/auth/script.send_mail` to the
+existing app scopes. Before publishing, the owner runs
+`authorizePendentsEmailServices` and approves Google's permission. This probe
+checks remaining quota only and sends NO message. Tests use fictional data and
+mock mail delivery; deployment and setup must not invoke a real send.

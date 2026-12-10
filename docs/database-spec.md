@@ -1131,3 +1131,31 @@ Canonical matches take precedence. Missing/changed targets or duplicate mapping
 rows return to review. A fresh correction replaces the prior mapping for that
 source key. To forget a mapping, delete its row in this sheet; do not edit the
 opaque key fields. Mapping changes during review reject the stale import.
+
+### Sheet: pendents_email_deliveries
+
+Owned by `pendents_config`, located in `Grades`, and created under the script
+lock on the first administrator email preview. One row represents one student
+within one explicitly confirmed email campaign.
+
+| Header | Meaning |
+| --- | --- |
+| `batch_id` | Server-generated UUID of the confirmed campaign. |
+| `student_id` | Stable canonical student account ID. Unique within a campaign. |
+| `student_name` | Student display name at confirmation. |
+| `status` | `PENDING`, `SENDING`, `SENT`, or `UNCERTAIN`. |
+| `recipients_count` | Number of distinct recipient addresses for this student. |
+| `plan_file_id` | Private Drive JSON file holding the frozen message/recipient snapshot. |
+| `created_by` | Authenticated administrator who confirmed the campaign. |
+| `created_at` | Server campaign creation datetime. |
+| `sent_at` | Server datetime when MailApp accepted the message; otherwise blank. |
+| `last_error` | Failure/uncertainty details for administrator review. |
+
+`SENDING` is persisted before mail submission. Interrupted or failed submissions
+are treated as `UNCERTAIN` and never retried automatically. Do not edit delivery
+statuses or plan files to force retries. An active campaign is resumed from its
+frozen plan after a new UI confirmation. Plans and delivery rows are retained as
+an audit trail. The application installs no background send trigger.
+
+For this app, `Dinantia.contacts_cache` contributes ALL valid contact email rows
+for each exact `student_id`, rather than the bulletin-specific first-two rule.

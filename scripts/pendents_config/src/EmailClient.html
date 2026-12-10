@@ -1,0 +1,99 @@
+<script>
+(() => {
+  const button = document.getElementById('studentEmail');
+  const dialog = document.getElementById('pendingEmailDialog');
+  const confirm = document.getElementById('pendingEmailConfirm');
+  const cancel = document.getElementById('pendingEmailCancel');
+  const error = document.getElementById('pendingEmailError');
+  const summary = document.getElementById('pendingEmailSummary');
+  let allowed = button.getAttribute('data-can-email') === 'true';
+  let preview = null; let running = false; let activeBatch = null;
+  window.updatePendentsEmailAccess = value => {
+    allowed = !!value; button.hidden = !allowed; button.disabled = !allowed || running;
+  };
+  window.updatePendentsEmailAccess(allowed);
+  function showError(problem) {
+    error.textContent = problem.message || 'No s’ha pogut completar l’enviament.'; error.hidden = false;
+  }
+  function close() {
+    if (running) return;
+    dialog.close(); preview = null; activeBatch = null; button.focus();
+  }
+  function describeProgress(progress) {
+    return progress.sent + ' de ' + progress.total + ' correus enviats. ' + progress.pending + ' pendents.'
+      + (progress.uncertain ? ' ' + progress.uncertain + ' enviaments amb resultat incert; cal revisar-los abans de repetir-los. '
+        + (progress.uncertainStudents || []).map(student => student.name).join(', ') : '');
+  }
+  function refreshConfirm() {
+    confirm.hidden = false; confirm.disabled = running || !allowed || !preview || !preview.readyStudents;
+    confirm.textContent = activeBatch ? 'Confirmar i reprendre l’enviament' : 'Confirmar i enviar a ' + (preview ? preview.readyStudents : 0) + ' alumnes';
+    cancel.disabled = running; cancel.textContent = 'Cancel·lar';
+  }
+  function showPreview(data) {
+    preview = data; activeBatch = data.progress; error.hidden = true;
+    summary.textContent = data.totalStudents + ' alumnes amb matèries pendents. S’enviarà un correu per alumne a tots els seus destinataris vàlids, independentment dels filtres de la taula. '
+      + data.readyStudents + ' alumnes amb destinataris; ' + data.skippedStudents + ' sense cap adreça vàlida (no rebran correu). '
+      + data.recipients + ' destinataris pendents; quota disponible: ' + data.quota + '. '
+      + data.missingCriteria + ' matèries sense criteris publicats.'
+      + (activeBatch ? ' Es reprendrà el contingut i els destinataris de l’enviament ja confirmat. ' + describeProgress(activeBatch) : '');
+    const body = document.getElementById('pendingEmailRows'); body.replaceChildren();
+    data.students.forEach(student => {
+      const tr = document.createElement('tr');
+      [student.name, student.recipients.join('\n') || 'Sense destinataris vàlids', student.subjects.join('\n'), student.issues.join('\n')].forEach(value => {
+        const td = document.createElement('td'); td.textContent = value; tr.append(td);
+      });
+      body.append(tr);
+    });
+    document.getElementById('pendingEmailSampleSubject').textContent = data.sampleSubject || '';
+    document.getElementById('pendingEmailSampleBody').textContent = data.sampleBody || 'No hi ha cap correu per previsualitzar.';
+    refreshConfirm();
+    if (data.recipients > data.quota) {
+      confirm.disabled = true;
+      showError({message:'La quota disponible és insuficient. Torna a obrir aquest diàleg quan s’hagi renovat.'});
+    }
+    dialog.showModal();
+  }
+  button.addEventListener('click', () => {
+    if (busy || running || !allowed) return;
+    if (dirty) { window.setStudentExportStatus('Desa primer els canvis d’Assignatures abans de preparar els correus.', true); return; }
+    button.disabled = true; setBusy(true, 'Preparant els correus…');
+    google.script.run.withSuccessHandler(data => {
+      setBusy(false); button.disabled = !allowed;
+      showPreview(data);
+    }).withFailureHandler(problem => {
+      setBusy(false); button.disabled = !allowed;
+      window.setStudentExportStatus(problem.message || 'No s’han pogut preparar els correus.', true);
+    }).getPendentsEmailPreview();
+  });
+  cancel.addEventListener('click', close);
+  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  function fail(problem) {
+    running = false; setBusy(false); window.updatePendentsEmailAccess(allowed);
+    refreshConfirm(); showError(problem);
+  }
+  function next(progress) {
+    activeBatch = progress;
+    const text = describeProgress(progress);
+    summary.textContent = text;
+    document.getElementById('busyText').textContent = 'Enviant correus… ' + text;
+    if (!progress.pending || progress.waitingQuota) {
+      running = false; setBusy(false); window.updatePendentsEmailAccess(allowed);
+      cancel.disabled = false; cancel.textContent = 'Tancar'; confirm.hidden = true;
+      if (progress.waitingQuota) showError({message:'Enviament aturat per quota insuficient. Torna a obrir el botó de correu quan es renovi per reprendre els missatges pendents.'});
+      window.setStudentExportStatus(text, !!progress.uncertain || !!progress.waitingQuota);
+      return;
+    }
+    google.script.run.withSuccessHandler(next).withFailureHandler(fail)
+      .processPendentsEmailBatch({ batchId: progress.batchId, confirmed: true });
+  }
+  confirm.addEventListener('click', () => {
+    if (running || !allowed || !preview || confirm.disabled) return;
+    running = true; error.hidden = true; refreshConfirm();
+    setBusy(true, 'Enviant correus…'); button.disabled = true;
+    if (activeBatch) next(activeBatch);
+    else google.script.run.withSuccessHandler(next).withFailureHandler(fail)
+      .startPendentsEmailBatch({ revision: preview.revision, confirmed: true });
+  });
+  window.addEventListener('beforeunload', event => { if (running) { event.preventDefault(); event.returnValue = ''; } });
+})();
+</script>

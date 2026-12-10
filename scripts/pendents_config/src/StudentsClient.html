@@ -20,7 +20,7 @@
   const cancelButton = document.getElementById('studentImportCancel');
   const previousButton = document.getElementById('reviewPrevious');
   const nextButton = document.getElementById('reviewNext');
-  let studentsState = { rows: [], subjectLevels: {}, canImport: importButton.getAttribute('data-can-import') === 'true' };
+  let studentsState = { rows: [], visibleRows: [], subjectLevels: {}, canImport: importButton.getAttribute('data-can-import') === 'true' };
   let loaded = false;
   let working = false;
   let preview = null;
@@ -33,6 +33,7 @@
   updateImportAccess();
 
   function updateImportAccess() {
+    if (window.updatePendentsEmailAccess) window.updatePendentsEmailAccess(studentsState.canImport);
     importButton.hidden = !studentsState.canImport;
     reloadButton.hidden = !studentsState.canImport;
     reloadButton.disabled = working || !studentsState.canImport;
@@ -85,6 +86,7 @@
     const visible = studentsState.rows.filter(row => textKey(row.student_name).includes(search)
       && (!groupFilter.value || row.student_group === groupFilter.value)
       && (!subjectFilter.value || row.subject_id === subjectFilter.value));
+    studentsState.visibleRows = visible.slice();
     const fragment = document.createDocumentFragment();
     visible.forEach(row => {
       const tr = document.createElement('tr');
@@ -99,6 +101,12 @@
     studentBody.replaceChildren(fragment);
     document.getElementById('studentCount').textContent = visible.length + ' de ' + studentsState.rows.length;
   }
+  window.getVisibleStudentExportRows = () => (studentsState.visibleRows || []).map(row => ({
+    student_id: row.student_id || '', student_name: row.student_name || '', student_email: row.student_email || '',
+    student_group: row.student_group || '', subject_name: row.subject_name || '',
+    subject_level: studentsState.subjectLevels[row.subject_id] || '—'
+  }));
+  window.setStudentExportStatus = message;
   function applyStudentData(data) {
     studentsState = Object.assign({}, studentsState, data); loaded = true;
     updateImportAccess();
