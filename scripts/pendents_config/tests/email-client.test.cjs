@@ -27,3 +27,7 @@ test('an existing batch is resumed only after confirmation and permission revoca
   const s=ui();s.preview.progress={batchId:'existing',total:2,sent:1,pending:1,uncertain:0};s.get('studentEmail').handlers.click();s.get('pendingEmailConfirm').handlers.click();assert.equal(s.calls.start,0);assert.equal(s.calls.processPayload.batchId,'existing');
   s.ctx.window.updatePendentsEmailAccess(false);assert.equal(s.get('studentEmail').hidden,true);assert.equal(s.get('studentEmail').disabled,true);
 });
+test('legacy saved plans explain that a missing extra contact email does not invalidate listed recipients',()=>{
+  const s=ui();s.preview.students[0].issues=['Contacte sense correu.'];s.get('studentEmail').handlers.click();
+  assert.match(s.get('pendingEmailRows').children[0].children[3].textContent,/Les adreces indicades sí que rebran el missatge/);
+});

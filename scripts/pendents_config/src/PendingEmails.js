@@ -54,24 +54,31 @@ function buildPendingEmailPlan_(assignments, config, contacts) {
       criteria: subject.criteris_recuperacio && subject.criteris_recuperacio.trim() ? subject.criteris_recuperacio : 'Criteris de recuperació pendents de publicar.',
       missingCriteria: !String(subject.criteris_recuperacio || '').trim() });
   });
-  const contactEmails = new Map();
+  const contactsByStudent = new Map();
   contacts.forEach(row => {
     const studentId = String(row.student_id || '').trim();
-    if (!contactEmails.has(studentId)) contactEmails.set(studentId, []);
-    contactEmails.get(studentId).push(String(row.contact_email || '').trim());
+    if (!contactsByStudent.has(studentId)) contactsByStudent.set(studentId, []);
+    contactsByStudent.get(studentId).push({ id: String(row.contact_id || '').trim(),
+      name: String(row.contact_name || '').trim(), email: String(row.contact_email || '').trim(),
+      source: String(row.contact_source || '').trim() });
   });
   const students = Array.from(byStudent.values()).sort((a, b) => a.name.localeCompare(b.name, 'ca') || a.studentId.localeCompare(b.studentId));
   students.forEach(student => {
     const ownEmail = pendingEmailAddress_(student.email);
     if (!ownEmail) student.issues.push('Correu de l’alumne absent o no vàlid.');
     const addresses = [ownEmail];
-    const familyEmails = contactEmails.get(student.studentId) || [];
-    if (!familyEmails.length) student.issues.push('No hi ha contactes a contacts_cache.');
-    familyEmails.forEach(value => {
-      const address = pendingEmailAddress_(value);
+    const familyContacts = (contactsByStudent.get(student.studentId) || []).filter(contact =>
+      contact.email || (contact.source !== 'authorization_emergency' && (contact.id || contact.name)));
+    if (!familyContacts.length) student.issues.push('No hi ha contactes amb correu electrònic.');
+    const contactsWithEmail = new Set(familyContacts.filter(contact => pendingEmailAddress_(contact.email))
+      .map(contact => contact.id).filter(Boolean));
+    familyContacts.forEach(contact => {
+      const address = pendingEmailAddress_(contact.email);
       if (address) addresses.push(address);
-      else student.issues.push(value ? 'Correu de contacte no vàlid: ' + value : 'Contacte sense correu.');
+      else if (contact.email) student.issues.push('Correu de contacte no vàlid: ' + contact.email);
+      else if (!contactsWithEmail.has(contact.id)) student.issues.push('El contacte «' + (contact.name || 'ID ' + contact.id) + '» no té correu electrònic.');
     });
+    student.issues = Array.from(new Set(student.issues));
     student.recipients = Array.from(new Set(addresses.filter(Boolean)));
     if (student.recipients.length > 50) throw new Error('L’alumne ' + student.name + ' supera el límit de 50 destinataris per missatge.');
     student.subjects.sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || a.name.localeCompare(b.name, 'ca'));
@@ -87,7 +94,13 @@ function readPendingEmailPlan_() {
   const values = contacts.getDataRange().getValues();
   const headers = values[0].map(value => String(value).trim());
   if (!headers.includes('student_id') || !headers.includes('contact_email')) throw new Error('contacts_cache ha de contenir student_id i contact_email.');
-  const source = values.slice(1).map(row => ({ student_id: row[headers.indexOf('student_id')], contact_email: row[headers.indexOf('contact_email')] }));
+  const source = values.slice(1).map(row => {
+    const contact = {};
+    ['student_id', 'contact_email', 'contact_id', 'contact_name', 'contact_source'].forEach(header => {
+      contact[header] = headers.includes(header) ? row[headers.indexOf(header)] : '';
+    });
+    return contact;
+  });
   return buildPendingEmailPlan_(readStudentPendingRows_(getOrCreateStudentPendingSheet_(grades)),
     readConfigurationRows_(getRequiredSheet_(grades, CONFIG_SHEET)), source);
 }

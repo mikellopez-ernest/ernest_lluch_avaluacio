@@ -129,7 +129,8 @@ one email per student containing every pending subject, its level, and the saved
 recovery criteria, using the approved post-holiday introduction and current
 teacher contact wording. It includes the student and all valid contact addresses
 from `Dinantia` -> `contacts_cache`, deduplicated per student. Table filters do
-not limit this campaign. The popup previews recipients, omissions, quota and a
+not limit this campaign. Phone-only emergency contacts do not generate missing
+email warnings; genuine missing addresses identify the contact. The popup previews recipients, omissions, quota and a
 sample message; nothing is sent before explicit confirmation.
 
 Confirmed sends use a private Drive snapshot and `Grades` ->

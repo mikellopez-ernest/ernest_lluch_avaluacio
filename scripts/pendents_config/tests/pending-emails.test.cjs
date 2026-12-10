@@ -19,8 +19,9 @@ function service(email='admindomini@iernestlluch.cat') {
   const contacts=[{student_id:'s1',contact_email:'one@family.test'},{student_id:'s1',contact_email:'two@family.test'},
     {student_id:'s1',contact_email:'three@family.test'},{student_id:'s1',contact_email:'ONE@family.test'},
     {student_id:'s2',contact_email:'one@family.test'}];
+  const readPlan=ctx.readPendingEmailPlan_;
   ctx.readPendingEmailPlan_=()=>ctx.buildPendingEmailPlan_(assignments,config,contacts);
-  return {ctx,sent,files,data,sheet,assignments,config,contacts,setQuota:value=>{quota=value;},setAdmin:value=>{admin=value;}};
+  return {ctx,sent,files,data,sheet,assignments,config,contacts,readPlan,setQuota:value=>{quota=value;},setAdmin:value=>{admin=value;}};
 }
 function start(s){const p=s.ctx.getPendentsEmailPreview();return s.ctx.startPendentsEmailBatch({revision:p.revision,confirmed:true});}
 test('email plan groups every pending subject by stable student ID and includes all contacts with deduplicated addresses',()=>{
@@ -90,4 +91,22 @@ test('a successful mail followed by a failed ledger write is never resent when t
   s.sheet.getRange=(...args)=>{const range=original(...args);return {setValues(values){if(values[0][3]==='SENT'&&!failed){failed=true;throw Error('write after send');}return range.setValues(values);}};};
   assert.throws(()=>s.ctx.processPendentsEmailBatch({batchId:job.batchId,confirmed:true}),/write after send/);assert.equal(s.sent.length,1);
   const resumed=s.ctx.processPendentsEmailBatch({batchId:job.batchId,confirmed:true});assert.equal(s.sent.length,2);assert.equal(resumed.uncertain,1);assert.equal(resumed.uncertainStudents[0].name,'Anna Prova');assert.equal(resumed.sent,1);
+});
+test('phone-only emergency contacts and empty placeholders do not warn when student and family emails are valid',()=>{
+  const s=service();s.contacts.push({student_id:'s1',contact_id:'AUTH-EMERGENCY-1',contact_name:'Emergency Contact',contact_email:'',contact_source:'authorization_emergency'},
+    {student_id:'s1',contact_email:''});
+  const student=s.ctx.readPendingEmailPlan_().students.find(x=>x.studentId==='s1');assert.equal(student.recipients.length,4);assert.deepEqual(plain(student.issues),[]);
+});
+test('real contacts missing email are named; duplicated blank records with an existing valid email do not warn',()=>{
+  const s=service();s.contacts[0].contact_id='c1';s.contacts.push({student_id:'s1',contact_id:'c1',contact_name:'Known Parent',contact_email:''},
+    {student_id:'s1',contact_id:'c2',contact_name:'Other Parent',contact_email:''});
+  const student=s.ctx.readPendingEmailPlan_().students.find(x=>x.studentId==='s1');assert.equal(student.recipients.length,4);assert.deepEqual(plain(student.issues),['El contacte «Other Parent» no té correu electrònic.']);
+});
+test('contact source and identity metadata are retained when reading contacts_cache',()=>{
+  const s=service();const contactSheet={getDataRange:()=>({getValues:()=>[
+    ['student_id','contact_email','contact_id','contact_name','contact_source'],
+    ['s1','one@family.test','c1','Parent','dinantia'],['s1','','emergency1','Emergency','authorization_emergency']]})};
+  s.ctx.getRequiredSheet_=(_,name)=>name==='contacts_cache'?contactSheet:{};
+  s.ctx.getOrCreateStudentPendingSheet_=()=>({});s.ctx.readStudentPendingRows_=()=>s.assignments;s.ctx.readConfigurationRows_=()=>s.config;
+  const student=s.readPlan().students.find(x=>x.studentId==='s1');assert.deepEqual(plain(student.issues),[]);assert.deepEqual(plain(student.recipients),['anna@school.test','one@family.test']);
 });

@@ -468,7 +468,12 @@ Contacts come from `Dinantia -> contacts_cache`, joined by exact trimmed
 contacts. The first-two-contacts rule for evaluation bulletins does not apply.
 The cached student email and all valid contact emails are trimmed, normalized to
 lowercase and deduplicated within each student's message. Missing/invalid
-addresses are listed in the confirmation. A student with no valid address is
+addresses are listed in the confirmation. Phone-only emergency contacts marked
+`authorization_emergency` and empty placeholder records are not treated as
+missing email errors. Genuine email-less contacts are identified by name or
+contact ID. Duplicate blank records for the same contact ID are ignored when
+another row supplies a valid address. Legacy saved campaign warnings are clarified
+in the UI without changing their confirmed recipients. A student with no valid address is
 explicitly counted as skipped. The same family address may correctly receive a
 separate message for each sibling. The first address (the student when present)
 is `To`, and remaining addresses are `Bcc`, so additional contact addresses are hidden from the visible recipient list.

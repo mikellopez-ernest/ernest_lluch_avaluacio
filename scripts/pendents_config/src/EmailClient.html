@@ -39,7 +39,8 @@
     const body = document.getElementById('pendingEmailRows'); body.replaceChildren();
     data.students.forEach(student => {
       const tr = document.createElement('tr');
-      [student.name, student.recipients.join('\n') || 'Sense destinataris vàlids', student.subjects.join('\n'), student.issues.join('\n')].forEach(value => {
+      [student.name, student.recipients.join('\n') || 'Sense destinataris vàlids', student.subjects.join('\n'), student.issues.map(issue => issue === 'Contacte sense correu.'
+        ? 'Un contacte addicional no té correu electrònic. Les adreces indicades sí que rebran el missatge.' : issue).join('\n')].forEach(value => {
         const td = document.createElement('td'); td.textContent = value; tr.append(td);
       });
       body.append(tr);
