@@ -542,6 +542,13 @@ remaining deliveries. Closing the page preserves the pending batch. Reopening
 the envelope shows the original confirmed snapshot and requires confirmation to
 resume. New criteria/contact edits do not mutate a campaign already confirmed.
 
+Ledger identity fields are normalized to trimmed strings on read, including legacy
+student IDs returned by Sheets as safe integers. New and updated identity cells
+are explicitly formatted as text to preserve leading zeros. Genuine identity or
+recipient-count mismatches still block processing, and unsafe numeric IDs that
+may have lost precision require review. Existing confirmed snapshots and delivery
+statuses are retained during this normalization.
+
 Each delivery is flushed as `SENDING` BEFORE calling MailApp, then `SENT` after
 the call succeeds. A stale `SENDING` state or a mail exception becomes
 `UNCERTAIN` and is never automatically retried. This prevents a lost server reply

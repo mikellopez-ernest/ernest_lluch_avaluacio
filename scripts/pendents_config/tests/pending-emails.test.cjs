@@ -1,9 +1,9 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const vm=require('node:vm');const fs=require('node:fs');const path=require('node:path');const crypto=require('node:crypto');
 const plain=x=>JSON.parse(JSON.stringify(x));
 function service(email='admindomini@iernestlluch.cat') {
-  const sent=[],files=new Map(),data=[];let quota=1000,admin='admindomini@iernestlluch.cat';let serial=0;
+  const sent=[],files=new Map(),data=[],formats=[];let quota=1000,admin='admindomini@iernestlluch.cat';let serial=0;
   const sheet={getMaxColumns:()=>26,getMaxRows:()=>1000,getLastRow:()=>data.length,setFrozenRows(){},getDataRange:()=>({getValues:()=>data}),
-    getRange:(r,c,nr=1,nc=1)=>({setValues(values){values.forEach((row,i)=>{data[r-1+i]||=[];row.forEach((value,j)=>{data[r-1+i][c-1+j]=value;});});}})};
+    getRange:(r,c,nr=1,nc=1)=>({setNumberFormat(value){formats.push({r,c,nr,nc,value});return this;},setValues(values){values.forEach((row,i)=>{data[r-1+i]||=[];row.forEach((value,j)=>{data[r-1+i][c-1+j]=value;});});}})};
   const ctx=vm.createContext({Date,console,Session:{getActiveUser:()=>({getEmail:()=>email})},
     PropertiesService:{getScriptProperties:()=>({getProperty:()=>admin})},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
     SpreadsheetApp:{flush(){}},Utilities:{getUuid:()=> 'batch-'+(++serial),DigestAlgorithm:{SHA_256:'sha256'},computeDigest:(_,value)=>crypto.createHash('sha256').update(value).digest(),base64EncodeWebSafe:value=>Buffer.from(value).toString('base64url')},
@@ -21,7 +21,7 @@ function service(email='admindomini@iernestlluch.cat') {
     {student_id:'s2',contact_email:'one@family.test'}];
   const readPlan=ctx.readPendingEmailPlan_;
   ctx.readPendingEmailPlan_=()=>ctx.buildPendingEmailPlan_(assignments,config,contacts);
-  return {ctx,sent,files,data,sheet,assignments,config,contacts,readPlan,setQuota:value=>{quota=value;},setAdmin:value=>{admin=value;}};
+  return {ctx,sent,files,data,sheet,formats,assignments,config,contacts,readPlan,setQuota:value=>{quota=value;},setAdmin:value=>{admin=value;}};
 }
 function start(s){const p=s.ctx.getPendentsEmailPreview();return s.ctx.startPendentsEmailBatch({revision:p.revision,confirmed:true});}
 test('email plan groups every pending subject by stable student ID and includes all contacts with deduplicated addresses',()=>{
@@ -88,7 +88,7 @@ test('processing uses bounded chunks and resumes remaining students without rese
 });
 test('a successful mail followed by a failed ledger write is never resent when the campaign resumes',()=>{
   const s=service();const job=start(s);const original=s.sheet.getRange;let failed=false;
-  s.sheet.getRange=(...args)=>{const range=original(...args);return {setValues(values){if(values[0][3]==='SENT'&&!failed){failed=true;throw Error('write after send');}return range.setValues(values);}};};
+  s.sheet.getRange=(...args)=>{const range=original(...args);return {setNumberFormat(value){range.setNumberFormat(value);return this;},setValues(values){if(values[0][3]==='SENT'&&!failed){failed=true;throw Error('write after send');}return range.setValues(values);}};};
   assert.throws(()=>s.ctx.processPendentsEmailBatch({batchId:job.batchId,confirmed:true}),/write after send/);assert.equal(s.sent.length,1);
   const resumed=s.ctx.processPendentsEmailBatch({batchId:job.batchId,confirmed:true});assert.equal(s.sent.length,2);assert.equal(resumed.uncertain,1);assert.equal(resumed.uncertainStudents[0].name,'Anna Prova');assert.equal(resumed.sent,1);
 });
@@ -109,4 +109,27 @@ test('contact source and identity metadata are retained when reading contacts_ca
   s.ctx.getRequiredSheet_=(_,name)=>name==='contacts_cache'?contactSheet:{};
   s.ctx.getOrCreateStudentPendingSheet_=()=>({});s.ctx.readStudentPendingRows_=()=>s.assignments;s.ctx.readConfigurationRows_=()=>s.config;
   const student=s.readPlan().students.find(x=>x.studentId==='s1');assert.deepEqual(plain(student.issues),[]);assert.deepEqual(plain(student.recipients),['anna@school.test','one@family.test']);
+});
+test('legacy numeric ledger student IDs match string IDs in the frozen plan without restarting sent deliveries',()=>{
+  const s=service();s.assignments.forEach(row=>{row.student_id=row.student_id==='s1'?'12345':'67890';});
+  s.contacts.forEach(row=>{row.student_id=row.student_id==='s1'?'12345':'67890';});
+  const job=start(s);s.data[1][1]=12345;s.data[2][1]=67890;s.data[1][3]='SENT';
+  const preview=s.ctx.getPendentsEmailPreview();assert.equal(preview.progress.batchId,job.batchId);assert.equal(preview.progress.sent,1);assert.equal(preview.progress.pending,1);
+  assert.equal(s.ctx.getPendingEmailLedger_().rows[0].student_id,'12345');
+  const result=s.ctx.processPendentsEmailBatch({batchId:job.batchId,confirmed:true});assert.equal(result.sent,2);assert.equal(s.sent.length,1);assert.equal(s.sent[0].to,'one@family.test');
+});
+test('new and updated delivery IDs are formatted as text, preserving leading zeros while counts stay numeric',()=>{
+  const s=service();s.assignments.forEach(row=>{if(row.student_id==='s1')row.student_id='00123';});s.contacts.forEach(row=>{if(row.student_id==='s1')row.student_id='00123';});
+  const job=start(s);assert.equal(s.data[1][1],'00123');assert.equal(typeof s.data[1][4],'number');
+  assert.ok(s.formats.some(value=>value.c===1&&value.nc===4&&value.nr===2&&value.value==='@'));
+  s.ctx.processPendentsEmailBatch({batchId:job.batchId,confirmed:true});assert.equal(s.data[1][1],'00123');assert.ok(s.formats.some(value=>value.c===1&&value.nc===4&&value.nr===1&&value.value==='@'));
+});
+test('genuine ID, recipient-count, and unsafe numeric identity mismatches still block before any mail is sent',()=>{
+  for(const kind of ['id','count','precision']){
+    const s=service();const job=start(s);
+    if(kind==='id')s.data[1][1]='different-student';
+    if(kind==='count')s.data[1][4]=99;
+    if(kind==='precision')s.data[1][1]=Number.MAX_SAFE_INTEGER+1;
+    assert.throws(()=>s.ctx.processPendentsEmailBatch({batchId:job.batchId,confirmed:true}),/no coincideix|precisió/);assert.equal(s.sent.length,0);
+  }
 });

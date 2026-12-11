@@ -1151,6 +1151,11 @@ within one explicitly confirmed email campaign.
 | `sent_at` | Server datetime when MailApp accepted the message; otherwise blank. |
 | `last_error` | Failure/uncertainty details for administrator review. |
 
+Identity fields are written as plain text. Legacy safe-integer student IDs read
+from Sheets are converted to strings before comparison with the frozen plan;
+unsafe numeric values are rejected rather than guessed. Counts remain numeric
+and datetimes retain date values.
+
 `SENDING` is persisted before mail submission. Interrupted or failed submissions
 are treated as `UNCERTAIN` and never retried automatically. Do not edit delivery
 statuses or plan files to force retries. An active campaign is resumed from its

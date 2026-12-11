@@ -121,6 +121,12 @@ function getPendingEmailLedger_() {
     if (!value.some(cell => cell !== '' && cell !== null)) return;
     const row = { _row: index + 2 };
     PENDING_EMAIL_HEADERS.forEach((header, column) => { row[header] = value[column]; });
+    if (typeof row.student_id === 'number' && !Number.isSafeInteger(row.student_id)) {
+      throw new Error('Un identificador d’alumne del registre ha perdut precisió numèrica. Revisa’l com a text abans de reprendre l’enviament.');
+    }
+    ['batch_id', 'student_id', 'status', 'plan_file_id', 'created_by'].forEach(header => {
+      row[header] = String(row[header] == null ? '' : row[header]).trim();
+    });
     if (!row.batch_id || !row.student_id || !['PENDING', 'SENDING', 'SENT', 'UNCERTAIN'].includes(row.status)) throw new Error('Registre d’enviament incorrecte. Revisa ' + PENDING_EMAIL_SHEET + '.');
     rows.push(row);
   });
@@ -193,7 +199,7 @@ function startPendentsEmailBatch(payload) {
       const values = ready.map(student => [batchId, student.studentId, sheetText_(student.name), 'PENDING', student.recipients.length, file.getId(), createdBy, new Date(), '', '']);
       const start = ledger.sheet.getLastRow() + 1;
       if (ledger.sheet.getMaxRows() < start + values.length - 1) ledger.sheet.insertRowsAfter(ledger.sheet.getMaxRows(), start + values.length - 1 - ledger.sheet.getMaxRows());
-      ledger.sheet.getRange(start, 1, values.length, PENDING_EMAIL_HEADERS.length).setValues(values);
+      writePendingEmailRows_(ledger.sheet, start, values);
       SpreadsheetApp.flush();
     } catch (error) {
       // A write may have reached Sheets despite a transport failure. Keep the plan
@@ -205,8 +211,15 @@ function startPendentsEmailBatch(payload) {
   } finally { lock.releaseLock(); }
 }
 
+function writePendingEmailRows_(sheet, start, values) {
+  // Sheets must not interpret canonical IDs as numbers (including leading zeros).
+  sheet.getRange(start, 1, values.length, 4).setNumberFormat('@');
+  sheet.getRange(start, 6, values.length, 2).setNumberFormat('@');
+  sheet.getRange(start, 1, values.length, PENDING_EMAIL_HEADERS.length).setValues(values);
+}
+
 function writePendingEmailDelivery_(sheet, row) {
-  sheet.getRange(row._row, 1, 1, PENDING_EMAIL_HEADERS.length).setValues([PENDING_EMAIL_HEADERS.map(header =>
+  writePendingEmailRows_(sheet, row._row, [PENDING_EMAIL_HEADERS.map(header =>
     typeof row[header] === 'string' ? sheetText_(row[header]) : row[header])]);
   SpreadsheetApp.flush();
 }
